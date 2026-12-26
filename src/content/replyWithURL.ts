@@ -1,9 +1,15 @@
-// content/likeAndRt.ts
-
 import {PING_REQUEST, PONG_RESPONSE, REQUEST_REPLY_WITH_URL, RESPONSE_REPLY_WITH_URL} from "../utils";
-import {wait} from "../utils/common.ts";
-import {waitForElement} from "../content/common.ts";
+import {sameXTarget, wait} from "../utils/common.ts";
 import type {ControllerToReplyWithURLRequest, ReplyWithURLToControllerResponse} from "../utils/automatedTasks.ts";
+import {
+  findComposerRoot,
+  findPrimaryTweet,
+  findReplyComposer,
+  setComposerText,
+  waitFor,
+  waitForPrimaryTweet,
+  waitForSubmitButton,
+} from "./xDom.ts";
 
 export function registerReplyWithURL() {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -26,13 +32,12 @@ async function replyWithURL(message: ControllerToReplyWithURLRequest, sendRespon
     targetURL: message.targetURL,
     timestamp: message.timestamp
   };
-  const currentUrl = window.location.href;
-  if (currentUrl !== message.targetURL) {
-    console.warn(`Url mismatch, provided target url is ${message.targetURL}, current is ${currentUrl}`);
+  if (!sameXTarget(window.location.href, message.targetURL)) {
+    console.warn(`Url mismatch, provided target url is ${message.targetURL}, current is ${window.location.href}`);
     sendResponse(response);
     return;
   }
-  if (!location.href.startsWith("https://x.com")) {
+  if (!location.href.startsWith("https://x.com") && !location.href.startsWith("https://twitter.com")) {
     console.warn("Invalid current location", location.href);
     sendResponse(response);
     return;
@@ -43,7 +48,7 @@ async function replyWithURL(message: ControllerToReplyWithURLRequest, sendRespon
     sendResponse(response);
     return;
   }
-  if (!message.sourceURL.startsWith('https://x.com')) {
+  if (!/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\//i.test(message.sourceURL)) {
     sendResponse(response);
     return;
   }
@@ -59,14 +64,14 @@ async function replyWithURL(message: ControllerToReplyWithURLRequest, sendRespon
     return;
   }
 
-  const tweet = await waitForElement("article[data-testid='tweet']");
-  if (!tweet) {
+  const tweet = await waitForPrimaryTweet();
+  if (!tweet && !findPrimaryTweet()) {
     console.warn(`Tweet not found`);
     sendResponse(response);
     return;
   }
 
-  const replyBox = await waitForElement('div[data-testid="tweetTextarea_0"]');
+  const replyBox = await waitFor(() => findReplyComposer(), 10000);
 
   if (!replyBox) {
     console.warn("❌ Reply input not found.");
@@ -74,10 +79,14 @@ async function replyWithURL(message: ControllerToReplyWithURLRequest, sendRespon
     return;
   }
 
-  const innerSpan = replyBox.querySelector('span[data-text="true"]');
-  if (innerSpan) {
-    innerSpan.textContent = '';
-    replyBox.dispatchEvent(new InputEvent('input', {bubbles: true}));
+  if (replyBox instanceof HTMLTextAreaElement) {
+    await setComposerText(replyBox, "");
+  } else {
+    const innerSpan = replyBox.querySelector('span[data-text="true"]');
+    if (innerSpan) {
+      innerSpan.textContent = '';
+      replyBox.dispatchEvent(new InputEvent('input', {bubbles: true}));
+    }
   }
   await wait(700);
 
@@ -85,17 +94,11 @@ async function replyWithURL(message: ControllerToReplyWithURLRequest, sendRespon
   window.scrollTo({top: box.top + window.scrollY - 100, behavior: 'smooth'});
   replyBox.click();
   await wait(500);
-  const data = new DataTransfer();
-  data.setData("text/plain", message.sourceURL);
-  const pasteEvent = new ClipboardEvent("paste", {
-    clipboardData: data,
-    bubbles: true,
-    cancelable: true
-  });
-  replyBox.dispatchEvent(pasteEvent);
+  await setComposerText(replyBox, message.sourceURL);
   response.timestamp = Date.now();
   await wait(1500);
-  const postReplyBtn = document.querySelector('button[data-testid="tweetButtonInline"]:not([disabled])') as HTMLElement | null;
+  const root = findComposerRoot(replyBox);
+  const postReplyBtn = await waitForSubmitButton(root, "inline-reply", 8000);
   if (postReplyBtn) {
     postReplyBtn.scrollIntoView({behavior: "smooth", block: "center"});
     await wait(500);
@@ -104,12 +107,16 @@ async function replyWithURL(message: ControllerToReplyWithURLRequest, sendRespon
     console.warn("❌ Reply post button not found or disabled.");
   }
   await wait(2000);
-  const newReplyBox = await waitForElement('div[data-testid="tweetTextarea_0"]');
+  const newReplyBox = await waitFor(() => findReplyComposer(), 4000);
   if (newReplyBox) {
-    const innerSpan = replyBox.querySelector('span[data-text="true"]');
-    if (innerSpan) {
-      innerSpan.textContent = '';
-      replyBox.dispatchEvent(new InputEvent('input', {bubbles: true}));
+    if (newReplyBox instanceof HTMLTextAreaElement) {
+      await setComposerText(newReplyBox, "");
+    } else {
+      const innerSpan = newReplyBox.querySelector('span[data-text="true"]');
+      if (innerSpan) {
+        innerSpan.textContent = '';
+        newReplyBox.dispatchEvent(new InputEvent('input', {bubbles: true}));
+      }
     }
     await wait(500);
     console.log("🧹 Cleared reply input box.");

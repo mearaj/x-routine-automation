@@ -9,12 +9,15 @@ import {
   type SourceTweetURL,
 } from "../../utils/automatedTasks.ts";
 import {
+  canonicalizeXUrl,
+  dedupeSourceTweetURLs,
   emptyUserInput,
   followingThresholdDuration,
   likeRtThresholdDuration,
   minWaitingTimeForFollowing,
   minWaitingTimeForTweet,
-  sourceToTargetThresholdDuration
+  sourceToTargetThresholdDuration,
+  sourceUrlKey
 } from "../../utils/common.ts";
 
 
@@ -38,7 +41,11 @@ const automatedTasks = createSlice({
   initialState,
   reducers: {
     rehydrateAutomationState: (state, action: PayloadAction<Partial<AutomatedTasks>>) => {
-      return {...state, ...action.payload};
+      const next = {...state, ...action.payload};
+      if (Array.isArray(next.sourceTweetURLs)) {
+        next.sourceTweetURLs = dedupeSourceTweetURLs(next.sourceTweetURLs);
+      }
+      return next;
     },
     setCollectingFollowingsStatus: (state: AutomatedTasks, action: PayloadAction<AutomatedTasksStatus>) => {
       state.collectingFollowingsTask = action.payload;
@@ -50,15 +57,19 @@ const automatedTasks = createSlice({
       state: AutomatedTasks,
       action: PayloadAction<{ sourceTweetURLs: SourceTweetURL[] }>
     ) => {
-      state.sourceTweetURLs = action.payload.sourceTweetURLs;
+      state.sourceTweetURLs = dedupeSourceTweetURLs(action.payload.sourceTweetURLs);
     },
     addSourceTweetURLs: (
       state: AutomatedTasks,
       action: PayloadAction<SourceTweetURL[]>
     ) => {
-      const existing = new Map(state.sourceTweetURLs.map(e => [e.url, e]));
+      const existing = new Map(state.sourceTweetURLs.map(e => [sourceUrlKey(e.url), e]));
       for (const entry of action.payload) {
-        existing.set(entry.url, entry);
+        const url = canonicalizeXUrl(entry.url);
+        const key = sourceUrlKey(url);
+        if (!existing.has(key)) {
+          existing.set(key, {url, isGaza: entry.isGaza});
+        }
       }
       state.sourceTweetURLs = Array.from(existing.values());
     },
@@ -67,14 +78,14 @@ const automatedTasks = createSlice({
       state: AutomatedTasks,
       action: PayloadAction<string[]>
     ) => {
-      const toRemove = new Set(action.payload);
-      state.sourceTweetURLs = state.sourceTweetURLs.filter(e => !toRemove.has(e.url));
+      const toRemove = new Set(action.payload.map(url => sourceUrlKey(url)));
+      state.sourceTweetURLs = state.sourceTweetURLs.filter(e => !toRemove.has(sourceUrlKey(e.url)));
     },
     updateSourceTweetIsGaza: (
       state: AutomatedTasks,
       action: PayloadAction<{ url: string; isGaza: boolean }>
     ) => {
-      const entry = state.sourceTweetURLs.find(e => e.url === action.payload.url);
+      const entry = state.sourceTweetURLs.find(e => sourceUrlKey(e.url) === sourceUrlKey(action.payload.url));
       if (entry) {
         entry.isGaza = action.payload.isGaza;
       }
@@ -97,17 +108,21 @@ const automatedTasks = createSlice({
       state: AutomatedTasks,
       action: PayloadAction<string[]>
     ) => {
-      const urlSet = new Set(state.targetTweetURLs);
-      action.payload.forEach(url => urlSet.add(url));
-      state.targetTweetURLs = Array.from(urlSet);
+      const existing = new Map(state.targetTweetURLs.map(url => [sourceUrlKey(url), canonicalizeXUrl(url)]));
+      for (const url of action.payload) {
+        const canonical = canonicalizeXUrl(url);
+        const key = sourceUrlKey(canonical);
+        if (!existing.has(key)) existing.set(key, canonical);
+      }
+      state.targetTweetURLs = Array.from(existing.values());
     },
 
     removeTargetTweetURLs: (
       state: AutomatedTasks,
       action: PayloadAction<string[]>
     ) => {
-      const toRemove = new Set(action.payload);
-      state.targetTweetURLs = state.targetTweetURLs.filter(url => !toRemove.has(url));
+      const toRemove = new Set(action.payload.map(url => sourceUrlKey(url)));
+      state.targetTweetURLs = state.targetTweetURLs.filter(url => !toRemove.has(sourceUrlKey(url)));
     },
     mergeSourceToTargetReplies: (
       state: AutomatedTasks,

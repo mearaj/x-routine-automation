@@ -8,7 +8,8 @@ import {
   likeRtThresholdDuration as commonLikeRtThresholdDuration,
   minWaitingTimeForFollowing,
   minWaitingTimeForTweet,
-  sourceToTargetThresholdDuration as commonSourceToTargetThresholdDuration
+  sourceToTargetThresholdDuration as commonSourceToTargetThresholdDuration,
+  dedupeSourceTweetURLs
 } from "./common.ts";
 
 export const saveAppStateToStorage = async (appState: RootState): Promise<void> => {
@@ -123,10 +124,11 @@ export const getAppStateFromStorage = async (): Promise<{
     (await chrome.storage.local.get([`${activeUsername}:userInput`]))[
       `${activeUsername}:userInput`
       ] ?? emptyUserInput;
-    const sourceTweetURLs =
+    const sourceTweetURLs = dedupeSourceTweetURLs(
     (await chrome.storage.local.get([`${activeUsername}:sourceTweetURLs`]))[
       `${activeUsername}:sourceTweetURLs`
-      ] ?? [];
+      ] ?? []
+    );
 
 
   return {

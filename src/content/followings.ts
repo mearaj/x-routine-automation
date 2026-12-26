@@ -12,7 +12,7 @@ let shouldStop = false;
 export function registerFollowingScraper() {
   chrome.runtime.onMessage.addListener((message: ControllerToFollowingRequest, _, sendResponse) => {
     if (message.type === REQUEST_START_SCRAPE_FOLLOWINGS && message.activeUsername) {
-      shouldStop = false; // ✅ Reset before starting
+      shouldStop = false;
       scrapeFollowings(message, sendResponse);
       return true;
     }
@@ -24,6 +24,36 @@ export function registerFollowingScraper() {
   });
 }
 
+function followingCells(): HTMLElement[] {
+  const legacy = Array.from(document.querySelectorAll<HTMLElement>('button[data-testid="UserCell"], [data-testid="UserCell"]'));
+  if (legacy.length) return legacy;
+  return Array.from(document.querySelectorAll<HTMLElement>('div[role="link"][data-href^="/"]')).filter((el) => {
+    const href = el.getAttribute("data-href") || "";
+    return /^\/[A-Za-z0-9_]{1,15}\/?$/.test(href);
+  });
+}
+
+function usernameFromCell(cell: HTMLElement): string | null {
+  const href = cell.getAttribute("data-href") || cell.querySelector<HTMLAnchorElement>("a[href^='/']")?.getAttribute("href") || "";
+  const hrefMatch = href.match(/^\/([A-Za-z0-9_]{1,15})\/?$/);
+  if (hrefMatch) return hrefMatch[1];
+
+  const avatarAlt = cell.querySelector<HTMLImageElement>('img[alt^="@"]')?.getAttribute("alt");
+  if (avatarAlt?.startsWith("@")) return avatarAlt.slice(1);
+
+  const spans = cell.querySelectorAll("span");
+  for (const span of spans) {
+    const text = span.textContent?.trim();
+    if (text?.startsWith("@")) return text.slice(1);
+  }
+  return null;
+}
+
+function cellIsMutual(cell: HTMLElement): boolean {
+  if (cell.querySelector('[data-testid="userFollowIndicator"]')) return true;
+  return /follows you/i.test(cell.textContent || "");
+}
+
 async function scrapeFollowings(
   message: ControllerToFollowingRequest,
   sendResponse: (response: FollowingToControllerResponse) => void
@@ -31,18 +61,12 @@ async function scrapeFollowings(
   const seen = new Set<string>(message.followings.map(e => e.username));
   const results: Following[] = [...message.followings];
 
-  const waitForInitialLoad = (): Promise<void> => {
-    return new Promise((resolve) => {
-      const check = () => {
-        const items = document.querySelectorAll('[data-testid="UserCell"]');
-        if (items.length > 0) {
-          resolve();
-        } else {
-          requestAnimationFrame(check);
-        }
-      };
-      check();
-    });
+  const waitForInitialLoad = async (): Promise<void> => {
+    const start = Date.now();
+    while (Date.now() - start < 20000) {
+      if (followingCells().length > 0) return;
+      await wait(200);
+    }
   };
 
   const scrollAndCollect = async () => {
@@ -56,20 +80,11 @@ async function scrapeFollowings(
         break;
       }
 
-      const users = document.querySelectorAll('button[data-testid="UserCell"]');
+      const users = followingCells();
 
       users.forEach((user) => {
-        let username: string | null = null;
-
-        const spans = user.querySelectorAll('span');
-        spans.forEach((span) => {
-          const text = span.textContent?.trim();
-          if (text?.startsWith('@')) {
-            username = text.slice(1);
-          }
-        });
-
-        const isFollower = !!user.querySelector('[data-testid="userFollowIndicator"]');
+        const username = usernameFromCell(user);
+        const isFollower = cellIsMutual(user);
         if (!username) return;
 
         if (seen.has(username)) {
@@ -77,7 +92,7 @@ async function scrapeFollowings(
           if (existing) {
             existing.mutual = isFollower;
           }
-          return; // ✅ Prevent duplicate
+          return;
         }
 
         seen.add(username);

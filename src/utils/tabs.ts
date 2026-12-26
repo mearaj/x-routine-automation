@@ -1,3 +1,5 @@
+import {REQUEST_PREPARE_NAVIGATION} from "./keys.ts";
+
 export async function openOrFocusControllerTab(): Promise<chrome.tabs.Tab> {
   const controllerUrl = chrome.runtime.getURL("controller.html");
 
@@ -36,6 +38,16 @@ export function sendMessageToTab<M, R>(tabId: number, message: M): Promise<R> {
 }
 export function updateTab(tabId: number, updateProperties: chrome.tabs.UpdateProperties): Promise<chrome.tabs.Tab | undefined> {
   return chrome.tabs.update(tabId, updateProperties);
+}
+
+export async function navigateAutomationTab(tabId: number, url: string): Promise<chrome.tabs.Tab | undefined> {
+  try {
+    await chrome.tabs.sendMessage(tabId, {type: REQUEST_PREPARE_NAVIGATION});
+  } catch (e) {
+    console.warn("prepare navigation failed", e);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  return chrome.tabs.update(tabId, {url});
 }
 
 export function removeTab(tabId: number): Promise<void> {

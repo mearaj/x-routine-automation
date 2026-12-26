@@ -1,5 +1,6 @@
 import {REQUEST_SCROLL_LIKE_AND_RT_TARGET, RESPONSE_SCROLL_LIKE_AND_RT_TARGET} from "../utils";
-import {sameXUrl, wait} from "../utils/common.ts";
+import {sameXTarget, wait} from "../utils/common.ts";
+import {findLikeButton, findRepostConfirmItem, findRetweetButton, getTopLevelTweets} from "./xDom.ts";
 
 export function registerScrollLikeAndRtTarget() {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -20,7 +21,7 @@ export function registerScrollLikeAndRtTarget() {
 async function scrollLikeAndRtTarget(message: { type: string; targetUrl: string }) {
   const response = { type: RESPONSE_SCROLL_LIKE_AND_RT_TARGET, completed: false };
 
-  if (!sameXUrl(window.location.href, message.targetUrl)) {
+  if (!sameXTarget(window.location.href, message.targetUrl)) {
     console.warn(`URL mismatch. Expected: ${message.targetUrl}, Found: ${window.location.href}`);
     return response;
   }
@@ -36,11 +37,11 @@ async function scrollLikeAndRtTarget(message: { type: string; targetUrl: string 
   let lastCount = 0;
 
   while (idleCount < 8) {
-    const tweets = Array.from(document.querySelectorAll("article[data-testid='tweet']")) as HTMLElement[];
+    const tweets = getTopLevelTweets();
 
     for (const tweet of tweets) {
-      const likeBtn = tweet.querySelector("button[data-testid='like']") as HTMLElement | null;
-      const rtBtn = tweet.querySelector("button[data-testid='retweet']") as HTMLElement | null;
+      const likeBtn = findLikeButton(tweet);
+      const rtBtn = findRetweetButton(tweet);
 
       if (likeBtn) {
         likeBtn.click();
@@ -51,8 +52,7 @@ async function scrollLikeAndRtTarget(message: { type: string; targetUrl: string 
         rtBtn.click();
         await wait(500);
 
-        const repostBtn = Array.from(document.querySelectorAll("div[role='menuitem']"))
-        .find(el => el.textContent?.trim().toLowerCase() === "repost") as HTMLElement | undefined;
+        const repostBtn = findRepostConfirmItem();
 
         if (repostBtn) {
           repostBtn.click();

@@ -35,7 +35,7 @@ import {
   targetTweetURLsSelector,
   verifiedByRadioWaterMelonSelector
 } from "../../../store/selectors.ts";
-import {emptyUserInput, extractUsername} from "../../../utils/common.ts";
+import {canonicalizeXUrl, emptyUserInput, extractUsername, extractXUrlFromText, sameSourceUrl} from "../../../utils/common.ts";
 import {globalAppStateActions} from "../../../store/slices/globalAppState.ts";
 import {userActions} from "../../../store/slices/userSlice.ts";
 import {ON_CLIPBOARD_COPY} from "../../../utils";
@@ -95,8 +95,11 @@ function ManageTweetsPage() {
   const [removeHistoryInput, setRemoveHistoryInput] = useState('');
 
   const handleAddSource = () => {
-    const trimmed = newSource.url.trim();
+    const trimmed = extractXUrlFromText(newSource.url) || canonicalizeXUrl(newSource.url.trim());
     if (!trimmed) return;
+    if (sourceUrls.some(e => e && sameSourceUrl(e.url, trimmed))) {
+      return;
+    }
     dispatch(automatedTasksActions.addSourceTweetURLs([{url: trimmed, isGaza: newSource.isGaza}]));
     setNewSource({url: '', isGaza: newSource.isGaza});
   };
@@ -112,7 +115,7 @@ function ManageTweetsPage() {
   };
 
   const handleAddTarget = () => {
-    const trimmed = newTargetUrl.trim();
+    const trimmed = extractXUrlFromText(newTargetUrl) || canonicalizeXUrl(newTargetUrl.trim());
     if (!trimmed) return;
     dispatch(automatedTasksActions.addTargetTweetURLs([trimmed]));
     setNewTargetUrl('');
@@ -302,19 +305,19 @@ function ManageTweetsPage() {
         if (!message || message.type !== ON_CLIPBOARD_COPY) {
           return;
         }
-        const text = message.text.trim();
+        const rawText = message.text.trim();
+        const text = extractXUrlFromText(rawText);
         if (!autoAddFromClipboard) {
           // inform user that clipboard was copied but auto-add disabled
           showSnackbar('Clipboard changed but auto-add is disabled', 'info');
           return;
         }
-        const isX = text.startsWith('https://x.com') || text.startsWith('https://www.x.com');
-        if (!isX) {
+        if (!text) {
           // optional: let user know non-X URL ignored
           showSnackbar('Clipboard content is not an X URL — ignored', 'warning');
           return;
         }
-        const alreadyExists = Array.isArray(sourceUrls) && sourceUrls.some(e => e && e.url === text);
+        const alreadyExists = Array.isArray(sourceUrls) && sourceUrls.some(e => e && sameSourceUrl(e.url, text));
         if (alreadyExists) {
           showSnackbar('URL already exists', 'info');
           return;

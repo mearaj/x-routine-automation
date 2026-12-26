@@ -1,16 +1,16 @@
 {
   "name": "my-x-extension",
   "private": true,
-  "version": "2.0.9",
+  "version": "2.0.10",
   "type": "module",
   "scripts": {
     "package": "npm run clean && npm run build:zip",
     "dev": "vite",
     "build": "vite build && npm run build:extras",
-    "build:extras": "esbuild src/background/index.ts --bundle --outfile=dist/background.js --format=esm --platform=browser && esbuild src/content/index.ts --bundle --outfile=dist/content.js --format=esm --platform=browser",
+    "build:extras": "esbuild src/background/index.ts --bundle --outfile=dist/background.js --format=esm --platform=browser && esbuild src/content/index.ts --bundle --outfile=dist/content.js --format=esm --platform=browser && esbuild src/content/clipboardHook.ts --bundle --outfile=dist/clipboardHook.js --format=iife --platform=browser",
     "lint": "eslint .",
     "preview": "vite preview",
-    "build:zip": "npm run build && mkdir -p output && zip -r output/extension.zip dist/ && npm run checksum",
+    "build:zip": "npm run build && mkdir -p output && rm -f output/extension.zip && (cd dist && zip -r ../output/extension.zip .) && npm run checksum",
     "checksum": "shasum -a 256 output/extension.zip > output/checksum.sha256",
     "clean": "rm -rf dist output"
   },

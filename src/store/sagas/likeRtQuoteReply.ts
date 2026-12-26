@@ -34,9 +34,9 @@ import {
   verifiedByRadioWaterMelonSelector
 } from "../selectors.ts";
 import type {Following} from "../../utils/following.ts";
-import {REQUEST_LIKE_AND_RT, REQUEST_RADIO_WATER_MELON_SCREENSHOT, REQUEST_REPLY_WITH_URL} from "../../utils";
+import {REQUEST_LIKE_AND_RT, REQUEST_PREPARE_NAVIGATION, REQUEST_RADIO_WATER_MELON_SCREENSHOT, REQUEST_REPLY_WITH_URL} from "../../utils";
 import {userActions, type UserState} from "../slices/userSlice.ts";
-import {sendMessageToTab, updateTab} from "../../utils/tabs.ts";
+import {navigateAutomationTab, sendMessageToTab} from "../../utils/tabs.ts";
 import {globalAppStateActions} from "../slices/globalAppState.ts";
 import {extractUsernameFromXUrl, RW_VIEW_URL, wait} from "../../utils/common.ts";
 
@@ -74,6 +74,13 @@ function* cleanupTabs(tabId: number, targetMap: Record<string, number>) {
   try {
     const tabIds = Object.values(targetMap);
     if (tabId >= 0) tabIds.push(tabId);
+    for (const id of tabIds) {
+      try {
+        yield call(sendMessageToTab, id, {type: REQUEST_PREPARE_NAVIGATION});
+      } catch (e) {
+        console.warn("prepare navigation before close failed", e);
+      }
+    }
     yield call(() => chrome.tabs.remove(tabIds));
   } catch (e) {
     console.warn("Failed to close tabs", e);
@@ -255,6 +262,7 @@ export function* likeRtQuoteReplySage(action: PayloadAction) {
 
   let tweetURL: SourceTweetURL | undefined = yield* getFirstFoundTweetURL();
   let following: Following | undefined = yield* getFirstFilteredFollowing();
+  let sourceUrlFailures = 0;
 
   while (tweetURL || following) {
     const currentVerified = yield select(verifiedByRadioWaterMelonSelector);
@@ -297,7 +305,7 @@ export function* likeRtQuoteReplySage(action: PayloadAction) {
             tabId = window.tabs[0].id;
             yield delay(5000);
           } else {
-            yield call(updateTab, tabId, {url: tweetURL.url});
+            yield call(navigateAutomationTab, tabId, tweetURL.url);
             yield delay(4000);
           }
           const usernameExtracted = (extractUsernameFromXUrl(tweetURL.url) ?? '').replace(/^@/, '').toLowerCase();
@@ -346,9 +354,18 @@ export function* likeRtQuoteReplySage(action: PayloadAction) {
           console.log(response);
         }
         yield* propagateReplies(tweetURL.url, targetTweetURLs, sourceToTargetReplies, targetURLsToTabIdMap, sourceToTargetThresholdDuration);
+        sourceUrlFailures = 0;
       } catch (e) {
         console.error(e);
-        break;
+        if (yield* shouldStopProcessing(tabId, targetURLsToTabIdMap)) {
+          return;
+        }
+        sourceUrlFailures += 1;
+        if (sourceUrlFailures >= 3) {
+          yield put(automatedTasksActions.setlikeRtQuoteReplyStatus({status: AutomatedTaskStatusEnum.Error}));
+          return;
+        }
+        yield delay(3000);
       }
     } else if (following) {
       if (yield* shouldStopProcessing(tabId, targetURLsToTabIdMap)) {
@@ -366,7 +383,7 @@ export function* likeRtQuoteReplySage(action: PayloadAction) {
           tabId = window.tabs![0].id;
           yield delay(5000);
         } else {
-          yield call(updateTab, tabId, {url});
+          yield call(navigateAutomationTab, tabId, url);
           yield delay(4000);
         }
         const handleF = following.username.replace(/^@/, '').toLowerCase();
@@ -434,6 +451,11 @@ export function* likeRtQuoteReplySage(action: PayloadAction) {
     yield delay(500);
     tweetURL = yield* getFirstFoundTweetURL();
     following = yield* getFirstFilteredFollowing();
+  }
+  const remainingSourceURLs: SourceTweetURL[] = yield select(sourceTweetURLsSelector);
+  if (remainingSourceURLs.length > 0) {
+    yield put(automatedTasksActions.setlikeRtQuoteReplyStatus({status: AutomatedTaskStatusEnum.Error}));
+    return;
   }
   yield* cleanupTabs(tabId, targetURLsToTabIdMap);
   yield put(automatedTasksActions.setlikeRtQuoteReplyStatus({status: AutomatedTaskStatusEnum.Success}));
