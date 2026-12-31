@@ -39,6 +39,7 @@ import {canonicalizeXUrl, emptyUserInput, extractUsername, extractXUrlFromText, 
 import {globalAppStateActions} from "../../../store/slices/globalAppState.ts";
 import {userActions} from "../../../store/slices/userSlice.ts";
 import {ON_CLIPBOARD_COPY} from "../../../utils";
+import {resyncControllerStore} from "../../controllerStore.ts";
 
 function ManageTweetsPage() {
   const dispatch = useAppDispatch();
@@ -52,6 +53,7 @@ function ManageTweetsPage() {
   const followingWaitTime = useAppSelector(minWaitingTimeForFollowingSelector);
   const tweetWaitTime = useAppSelector(minWaitingTimeForTweetSelector);
   const userInput = useAppSelector(state => state.automatedTasks.userInput);
+  const activeUsername = useAppSelector(state => state.user.activeUsername);
 
   const [newSource, setNewSource] = useState<SourceTweetURL>({url: '', isGaza: true});
   const [newTargetUrl, setNewTargetUrl] = useState('');
@@ -126,11 +128,19 @@ function ManageTweetsPage() {
   };
 
   const handleStartLikeAndRt = () => {
+    if (!activeUsername) {
+      showSnackbar('Set an active user in Manage Users before starting.', 'warning');
+      return;
+    }
     dispatch(automatedTasksActions.setlikeRtQuoteReplyStatus({status: AutomatedTaskStatusEnum.Running}));
   };
 
   const handleStopLikeAndRt = () => {
     dispatch(automatedTasksActions.setlikeRtQuoteReplyStatus({status: AutomatedTaskStatusEnum.Stopped}));
+  };
+
+  const handleClearLikeAndRtStatus = () => {
+    dispatch(automatedTasksActions.setlikeRtQuoteReplyStatus({status: AutomatedTaskStatusEnum.Idle}));
   };
 
   const handleUpdateLikeThreshold = (e: ChangeEvent<HTMLInputElement>) => {
@@ -341,6 +351,21 @@ function ManageTweetsPage() {
     };
   }, [autoAddFromClipboard, dispatch, newSource.isGaza, sourceUrls]);
 
+  useEffect(() => {
+    void resyncControllerStore();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void resyncControllerStore();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = replyStatus === AutomatedTaskStatusEnum.Running
+      ? window.setInterval(() => { void resyncControllerStore(); }, 1500)
+      : null;
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [replyStatus]);
+
   return (
     <Box p={2}>
       <Box mt={3}>
@@ -541,6 +566,11 @@ function ManageTweetsPage() {
         <Typography variant="subtitle1">
           Status: <strong>{replyStatus}</strong>
         </Typography>
+        {(replyStatus === AutomatedTaskStatusEnum.Error || replyStatus === AutomatedTaskStatusEnum.Stopped) && (
+          <Button variant="outlined" size="large" onClick={handleClearLikeAndRtStatus}>
+            Clear status
+          </Button>
+        )}
       </Box>
       <Box mt={4} display="flex" alignItems="center" gap={2}>
         <Button

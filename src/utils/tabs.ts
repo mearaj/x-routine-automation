@@ -44,7 +44,7 @@ export async function navigateAutomationTab(tabId: number, url: string): Promise
   try {
     await chrome.tabs.sendMessage(tabId, {type: REQUEST_PREPARE_NAVIGATION});
   } catch (e) {
-    console.warn("prepare navigation failed", e);
+    console.log("prepare navigation skipped", e);
   }
   await new Promise((resolve) => setTimeout(resolve, 400));
   return chrome.tabs.update(tabId, {url});

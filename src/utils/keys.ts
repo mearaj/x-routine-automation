@@ -1,6 +1,7 @@
 // Chrome Api Keys
 export const ACTIVE_USERNAME_KEY = "activeUsername";
 export const ALL_USERNAMES_KEY = "allUsernames";
+export const SOURCE_TWEET_URLS_KEY = "sourceTweetURLs";
 
 
 

@@ -32,8 +32,17 @@ export function getTopLevelTweets(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>("article")).filter(isTopLevelTweet);
 }
 
+function tweetMatchesStatusId(tweet: HTMLElement, statusId: string): boolean {
+  return extractStatusId(getTweetUrl(tweet)) === statusId;
+}
+
 export function findPrimaryTweet(): HTMLElement | null {
-  return getTopLevelTweets()[0] ?? null;
+  const tweets = getTopLevelTweets();
+  const pageStatusId = extractStatusId(location.href);
+  if (pageStatusId) {
+    return tweets.find((tweet) => tweetMatchesStatusId(tweet, pageStatusId)) ?? null;
+  }
+  return tweets[0] ?? null;
 }
 
 export async function waitForPrimaryTweet(timeoutInMs = 12000): Promise<HTMLElement | null> {
@@ -67,7 +76,7 @@ export function getTweetUrl(tweet: HTMLElement): string {
   const statusLinks = Array.from(tweet.querySelectorAll<HTMLAnchorElement>("a[href*='/status/']")).filter((a) => {
     if (a.closest(EMBEDDED_QUOTE) || a.closest("article article")) return false;
     const href = a.getAttribute("href") || "";
-    return /\/status\/\d+/.test(href) && !/\/status\/\d+\/(photo|video)\//.test(href);
+    return /\/status\/\d+(?:$|[/?#])/.test(href) && !/\/status\/\d+\/(?:photo|video)\//.test(href);
   });
   const pageStatusId = extractStatusId(location.href);
   const matchingPageLink = pageStatusId
@@ -200,14 +209,34 @@ export function findQuoteMenuItem(): HTMLElement | null {
   if (legacy) return legacy;
   const menu = retweetMenu();
   if (!menu) return null;
-  return Array.from(menu.querySelectorAll<HTMLElement>("[role='menuitem']")).find((item) => !menuItemHasIcon(item, "icon-repost")) ?? null;
+  const items = Array.from(menu.querySelectorAll<HTMLElement>("[role='menuitem']"));
+  return items.find((item) => menuItemHasIcon(item, "icon-edit-line"))
+    ?? items.find((item) => !menuItemHasIcon(item, "icon-repost") && !menuItemHasIcon(item, "icon-video-sparkle"))
+    ?? null;
 }
 
 export function findVisibleDialog(): HTMLElement | null {
   const dialogs = Array.from(document.querySelectorAll<HTMLElement>(
     'div[aria-labelledby="modal-header"][aria-modal="true"][role="dialog"], div[data-testid="sheetDialog"], [role="dialog"]'
-  ));
-  return dialogs.find((el) => isVisible(el)) ?? null;
+  )).filter((el) => isVisible(el));
+  return dialogs.find((el) => dialogHasComposer(el)) ?? dialogs[0] ?? null;
+}
+
+export function findComposerDialog(): HTMLElement | null {
+  const dialogs = Array.from(document.querySelectorAll<HTMLElement>("[role='dialog']")).filter((el) => isVisible(el) && dialogHasComposer(el));
+  return dialogs[dialogs.length - 1] ?? null;
+}
+
+export async function closeNonComposerDialogs(): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const blocker = Array.from(document.querySelectorAll<HTMLElement>("[role='dialog']"))
+      .filter((el) => isVisible(el) && !dialogHasComposer(el))
+      .pop();
+    if (!blocker) return;
+    const closeBtn = findDialogCloseButton(blocker);
+    closeBtn?.click();
+    await wait(300);
+  }
 }
 
 function dialogHasComposer(dialog: HTMLElement): boolean {
@@ -274,23 +303,30 @@ export function findComposer(root: ParentNode = document): HTMLElement | null {
 }
 
 export function findComposerRoot(composer: HTMLElement | null): HTMLElement {
-  return findVisibleDialog()
-    || composer?.closest<HTMLElement>("[role='dialog'], form, [data-composer]")
+  return composer?.closest<HTMLElement>("[role='dialog'], form, [data-composer]")
+    || findComposerDialog()
     || document.body;
 }
 
+function isMediaFileInput(input: HTMLInputElement): boolean {
+  const accept = (input.getAttribute("accept") || "").toLowerCase();
+  if (!accept) return true;
+  if (accept.includes("srt") || accept.includes("subtitle") || accept.includes("text/")) return false;
+  return accept.includes("image") || accept.includes("video") || accept.includes("gif") || accept.includes("*");
+}
+
 export function findFileInput(root: ParentNode): HTMLInputElement | null {
-  const selectors = [
-    'input[type="file"][accept*="image"]',
-    'input[type="file"][accept*="video"]',
-    'input[type="file"][data-testid="fileInput"]',
-    'input[type="file"]',
-  ];
-  for (const sel of selectors) {
-    const el = root.querySelector<HTMLInputElement>(sel);
-    if (el) return el;
+  const scopes: ParentNode[] = [root, findComposerDialog() || document];
+  for (const scope of scopes) {
+    const inputs = Array.from(scope.querySelectorAll<HTMLInputElement>('input[type="file"]')).filter(isMediaFileInput);
+    const preferred = inputs.find((input) => {
+      const accept = (input.getAttribute("accept") || "").toLowerCase();
+      return accept.includes("image") || accept.includes("video");
+    });
+    if (preferred) return preferred;
+    if (inputs[0]) return inputs[0];
   }
-  return document.querySelector<HTMLInputElement>('input[type="file"][data-testid="fileInput"], input[type="file"]');
+  return null;
 }
 
 function isEnabledButton(btn: HTMLElement): boolean {
@@ -306,11 +342,15 @@ export function findSubmitButton(root: ParentNode, kind: "reply" | "post" | "inl
   const legacy = Array.from(root.querySelectorAll<HTMLElement>(legacySelector)).find((btn) => isVisible(btn) && isEnabledButton(btn));
   if (legacy) return legacy;
 
-  const scope = root instanceof Element || root instanceof Document ? root : document;
+  const composerDialog = findComposerDialog();
+  const scope = composerDialog
+    || (root instanceof Element || root instanceof Document ? root : document);
   const buttons = Array.from(scope.querySelectorAll<HTMLElement>("button, [role='button']")).filter((btn) => {
     if (!isVisible(btn) || !isEnabledButton(btn)) return false;
     if (btn.closest("[role='menu'], [data-engagement-action]")) return false;
     if (btn.getAttribute("data-slot") === "xds-menu-trigger") return false;
+    const ownerDialog = btn.closest<HTMLElement>("[role='dialog']");
+    if (ownerDialog && !dialogHasComposer(ownerDialog)) return false;
     if (kind === "post" && !btn.closest("[role='dialog']")) return false;
     if (kind !== "post" && !btn.closest("[role='dialog'], form, [data-composer], article")) return false;
     const text = (btn.textContent || "").trim();
@@ -376,6 +416,7 @@ export function findDialogCloseButton(dialog: HTMLElement): HTMLElement | null {
 export function findLeaveOrDiscardButton(): HTMLElement | null {
   const dialogs = Array.from(document.querySelectorAll<HTMLElement>("[role='dialog']")).filter((el) => isVisible(el));
   for (const dialog of dialogs) {
+    if (dialogHasComposer(dialog)) continue;
     const textButtons = Array.from(dialog.querySelectorAll<HTMLElement>("button")).filter((btn) => isVisible(btn) && (btn.textContent || "").trim());
     if (textButtons.length === 2) return textButtons[0];
   }
@@ -384,6 +425,7 @@ export function findLeaveOrDiscardButton(): HTMLElement | null {
 
 export async function discardOpenComposer(): Promise<void> {
   window.postMessage({source: "x-routine-automation", type: "ALLOW_LEAVE"}, "*");
+  await closeNonComposerDialogs();
 
   const clickLeaveOrDiscard = () => {
     const btn = findLeaveOrDiscardButton();

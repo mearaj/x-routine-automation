@@ -32,9 +32,14 @@ export function extractStatusId(url: string): string | null {
   try {
     const u = new URL(url, "https://x.com");
     const match = u.pathname.match(/\/status\/(\d+)/);
-    return match ? match[1] : null;
+    if (match) return match[1];
+    const replyTo = u.searchParams.get("in_reply_to");
+    if (replyTo && /^\d+$/.test(replyTo)) return replyTo;
+    const quoteId = u.searchParams.get("quote_tweet_id");
+    if (quoteId && /^\d+$/.test(quoteId)) return quoteId;
+    return null;
   } catch {
-    const match = url.match(/\/status\/(\d+)/);
+    const match = url.match(/\/status\/(\d+)/) || url.match(/[?&](?:in_reply_to|quote_tweet_id)=(\d+)/);
     return match ? match[1] : null;
   }
 }

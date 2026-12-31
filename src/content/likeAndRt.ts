@@ -9,6 +9,7 @@ import type {
 } from "../utils/automatedTasks.ts";
 import {
   discardOpenComposer,
+  closeNonComposerDialogs,
   findComposerRoot,
   findDialogCloseButton,
   findFileInput,
@@ -210,6 +211,7 @@ async function attachMedia(root: ParentNode, media: {base64?: string; name?: str
     fileInput.dispatchEvent(new Event("input", {bubbles: true}));
     fileInput.dispatchEvent(new Event("change", {bubbles: true}));
     await wait(3000);
+    await closeNonComposerDialogs();
     const progressEl = (root instanceof Element ? root : document).querySelector('div[aria-live="polite"][role="status"]') as HTMLElement | null;
     if (progressEl) {
       const timeoutMs = 20000;
@@ -327,8 +329,14 @@ async function likeAndRtPinnedPostOnProfile(response: LikeAndRtToControllerRespo
     const imageToInsert = isGaza ? userInput.gazaRtImage : userInput.rtImage;
     console.log("imageToInsert", imageToInsert);
     await attachMedia(root, imageToInsert);
+    await closeNonComposerDialogs();
+    const replyComposer = findReplyComposer() || composer;
+    if (commentText && replyComposer instanceof HTMLTextAreaElement && !replyComposer.value.includes(commentText.slice(0, Math.min(12, commentText.length)))) {
+      await setComposerText(replyComposer, commentText);
+      await wait(800);
+    }
 
-    const postReplyBtn = await waitForSubmitButton(root, "inline-reply", 10000);
+    const postReplyBtn = await waitForSubmitButton(findComposerRoot(replyComposer), "inline-reply", 10000);
     if (postReplyBtn) {
       postReplyBtn.click();
       await wait(6000);
@@ -338,11 +346,18 @@ async function likeAndRtPinnedPostOnProfile(response: LikeAndRtToControllerRespo
     }
   }
 
-  const retweetAfterReply = findRetweetButton(tweet) || findUnretweetButton(tweet);
-  if (retweetAfterReply) {
-    retweetAfterReply.click();
-    await wait(500);
+  await discardOpenComposer();
+  if (!sameXTarget(location.href, response.url) || location.pathname.startsWith("/compose/")) {
+    history.back();
+    await wait(1500);
   }
+  const tweetAfterReply = await waitForPrimaryTweet() || tweet;
+  const retweetAfterReply = findRetweetButton(tweetAfterReply) || findUnretweetButton(tweetAfterReply);
+  if (!retweetAfterReply) {
+    return response;
+  }
+  retweetAfterReply.click();
+  await wait(500);
 
   const quoteMenuItem = await waitFor(() => findQuoteMenuItem(), 4000);
   if (!quoteMenuItem) {

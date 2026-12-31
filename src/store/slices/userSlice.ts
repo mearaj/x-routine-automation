@@ -28,6 +28,9 @@ const userSlice = createSlice({
         state.fundraiserURLs = [];
         state.fundraiserExcludedURLs = [];
         state.followings = [];
+        if (!state.activeUsername) {
+          state.activeUsername = username;
+        }
       }
     },
     setActiveUsername(state, action: PayloadAction<string>) {

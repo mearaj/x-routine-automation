@@ -1,4 +1,4 @@
-import {ACTIVE_USERNAME_KEY, ALL_USERNAMES_KEY} from "./keys.ts";
+import {ACTIVE_USERNAME_KEY, ALL_USERNAMES_KEY, SOURCE_TWEET_URLS_KEY} from "./keys.ts";
 import type {RootState} from "../store";
 import {AutomatedTaskStatusEnum} from "../utils/automatedTasks.ts";
 import type {Following} from "../utils/following.ts";
@@ -17,6 +17,7 @@ export const saveAppStateToStorage = async (appState: RootState): Promise<void> 
   const automatedTasksState = appState.automatedTasks;
   await chrome.storage.local.set({[ACTIVE_USERNAME_KEY]: userState.activeUsername});
   await chrome.storage.local.set({[ALL_USERNAMES_KEY]: userState.usernames});
+  await chrome.storage.local.set({[SOURCE_TWEET_URLS_KEY]: automatedTasksState.sourceTweetURLs});
   if (userState.activeUsername) {
     await chrome.storage.local.set({[`${userState.activeUsername}:followings`]: userState.followings});
     await chrome.storage.local.set({[`${userState.activeUsername}:fundraiserURLs`]: userState.fundraiserURLs});
@@ -37,10 +38,19 @@ export const getAppStateFromStorage = async (): Promise<{
   automatedTasks: RootState["automatedTasks"],
   user: RootState["user"]
 }> => {
-  const activeUsername =
+  let activeUsername =
     (await chrome.storage.local.get([ACTIVE_USERNAME_KEY]))[ACTIVE_USERNAME_KEY];
   const usernames: string[] =
     (await chrome.storage.local.get([ALL_USERNAMES_KEY]))[ALL_USERNAMES_KEY] ?? [];
+
+  if (!activeUsername && usernames.length > 0) {
+    activeUsername = usernames[0];
+    await chrome.storage.local.set({[ACTIVE_USERNAME_KEY]: activeUsername});
+  }
+
+  const globalSourceTweetURLs = dedupeSourceTweetURLs(
+    (await chrome.storage.local.get([SOURCE_TWEET_URLS_KEY]))[SOURCE_TWEET_URLS_KEY] ?? []
+  );
 
   if (!activeUsername) {
     return {
@@ -54,7 +64,7 @@ export const getAppStateFromStorage = async (): Promise<{
       automatedTasks: {
         collectingFollowingsTask: AutomatedTaskStatusEnum.Idle,
         likeRtQuoteReplyStatus: AutomatedTaskStatusEnum.Idle,
-        sourceTweetURLs: [],
+        sourceTweetURLs: globalSourceTweetURLs,
         sourceReplies: {},
         sourceToTargetReplies: {},
         likeRtThresholdDuration: commonLikeRtThresholdDuration,
@@ -124,10 +134,12 @@ export const getAppStateFromStorage = async (): Promise<{
     (await chrome.storage.local.get([`${activeUsername}:userInput`]))[
       `${activeUsername}:userInput`
       ] ?? emptyUserInput;
+    const perUserSourceTweetURLs =
+      (await chrome.storage.local.get([`${activeUsername}:sourceTweetURLs`]))[
+        `${activeUsername}:sourceTweetURLs`
+      ];
     const sourceTweetURLs = dedupeSourceTweetURLs(
-    (await chrome.storage.local.get([`${activeUsername}:sourceTweetURLs`]))[
-      `${activeUsername}:sourceTweetURLs`
-      ] ?? []
+      Array.isArray(perUserSourceTweetURLs) ? perUserSourceTweetURLs : globalSourceTweetURLs
     );
 
 

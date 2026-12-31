@@ -1,6 +1,7 @@
 import {REQUEST_SCROLL_LIKE_AND_RT_TARGET, RESPONSE_SCROLL_LIKE_AND_RT_TARGET} from "../utils";
 import {sameXTarget, wait} from "../utils/common.ts";
-import {findLikeButton, findRepostConfirmItem, findRetweetButton, getTopLevelTweets} from "./xDom.ts";
+import {findLikeButton, findPrimaryTweet, findRepostConfirmItem, findRetweetButton, getTopLevelTweets} from "./xDom.ts";
+import {extractStatusId} from "../utils/common.ts";
 
 export function registerScrollLikeAndRtTarget() {
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -37,7 +38,9 @@ async function scrollLikeAndRtTarget(message: { type: string; targetUrl: string 
   let lastCount = 0;
 
   while (idleCount < 8) {
-    const tweets = getTopLevelTweets();
+    const pageStatusId = extractStatusId(window.location.href);
+    const focalTweet = pageStatusId ? findPrimaryTweet() : null;
+    const tweets = pageStatusId ? (focalTweet ? [focalTweet] : []) : getTopLevelTweets();
 
     for (const tweet of tweets) {
       const likeBtn = findLikeButton(tweet);

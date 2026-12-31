@@ -14,10 +14,9 @@ import ManageUsersPage from '../controller/pages/ManageUsers'
 import ManageURLsPage from '../controller/pages/ManageURLs'
 import ManageFollowsPage from '../controller/pages/ManageFollows'
 import ManageTweetsPage from '../controller/pages/ManageTweets'
-import {Store} from "webext-redux"
 import KeepBackgroundAliveProvider from "../providers/KeeBackgroundAlive.tsx";
+import {store} from "./controllerStore.ts";
 
-const store = new Store();
 const root = document.getElementById('root')!
 
 store.ready().then(() => {

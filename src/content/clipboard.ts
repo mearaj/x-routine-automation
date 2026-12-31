@@ -55,12 +55,18 @@ export function registerClipboardCapture(): void {
     return (window.getSelection?.()?.toString() ?? "").trim();
   }
 
+  let lastShareButton: HTMLElement | null = null;
+
+  function findOpenShareButton(): HTMLElement | null {
+    return document.querySelector<HTMLElement>(
+      '[data-engagement-action="share"][aria-expanded="true"], [data-engagement-action="share"][data-popup-open], button[data-engagement-action="share"][aria-expanded="true"]'
+    ) || lastShareButton;
+  }
+
   function tweetUrlFromShareContext(): string {
-    const expandedShare = document.querySelector<HTMLElement>(
-      '[data-engagement-action="share"][aria-expanded="true"], button[aria-expanded="true"][data-engagement-action="share"]'
-    );
+    const expandedShare = findOpenShareButton();
     const tweet = expandedShare?.closest("article")
-      || document.querySelector<HTMLElement>("[data-href*='/status/'][aria-expanded='true']")
+      || document.querySelector<HTMLElement>("[data-href*='/status/'][data-popup-open], [data-href*='/status/'][aria-expanded='true']")
       || findPrimaryTweet();
     if (tweet) {
       const url = getTweetUrl(tweet);
@@ -123,14 +129,19 @@ export function registerClipboardCapture(): void {
     }
   });
 
+  document.addEventListener("pointerdown", (event) => {
+    const target = event.target as HTMLElement | null;
+    const shareButton = target?.closest<HTMLElement>('[data-engagement-action="share"]');
+    if (shareButton) lastShareButton = shareButton;
+  }, true);
+
   document.addEventListener("click", (event) => {
     const target = event.target as HTMLElement | null;
     const item = target?.closest<HTMLElement>("[role='menuitem']");
     if (!item) return;
     const shareMenu = item.closest("[data-share-menu], [role='menu']");
     if (!shareMenu) return;
-    const shareOpen = document.querySelector('[data-engagement-action="share"][aria-expanded="true"]');
-    if (!shareOpen) return;
+    if (!findOpenShareButton() && !shareMenu.hasAttribute("data-share-menu")) return;
     const items = Array.from(shareMenu.querySelectorAll("[role='menuitem']"));
     if (items.indexOf(item) < 1) return;
     window.setTimeout(() => {

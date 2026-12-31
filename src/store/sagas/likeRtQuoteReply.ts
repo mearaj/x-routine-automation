@@ -78,7 +78,7 @@ function* cleanupTabs(tabId: number, targetMap: Record<string, number>) {
       try {
         yield call(sendMessageToTab, id, {type: REQUEST_PREPARE_NAVIGATION});
       } catch (e) {
-        console.warn("prepare navigation before close failed", e);
+        console.log("prepare navigation before close skipped", e);
       }
     }
     yield call(() => chrome.tabs.remove(tabIds));
@@ -232,7 +232,7 @@ export function* likeRtQuoteReplySage(action: PayloadAction) {
   const userState: UserState = yield select(userStateSelector);
   const activeUsername: string | null = userState.activeUsername;
   if (!activeUsername) {
-    yield put(automatedTasksActions.setlikeRtQuoteReplyStatus({status: AutomatedTaskStatusEnum.Error}));
+    yield put(automatedTasksActions.setlikeRtQuoteReplyStatus({status: AutomatedTaskStatusEnum.Idle}));
     return;
   }
 
